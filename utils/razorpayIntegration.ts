@@ -14,6 +14,15 @@
 
 import { PAYMENT_CONFIG } from '../config/paymentConfig';
 import mockPaymentService, { MOCK_PAYMENT_DETAILS } from './mockPaymentService';
+import { liveCheckoutUnavailableReason } from './subscriptionState';
+
+const assertLiveCheckoutAvailable = () => {
+  const reason = liveCheckoutUnavailableReason({
+    isMockEnvironment: PAYMENT_CONFIG.isMockEnvironment,
+    apiEndpoint: PAYMENT_CONFIG.apiEndpoint,
+  });
+  if (reason) throw new Error(reason);
+};
 
 declare global {
   interface Window {
@@ -111,6 +120,8 @@ export const processRazorpayPayment = async (options: Record<string, any>) => {
       );
     }
 
+    assertLiveCheckoutAvailable();
+
     if (!RAZORPAY_CONFIG.keyId) {
       throw new Error('Razorpay is not configured for this production environment.');
     }
@@ -135,8 +146,7 @@ export const processRazorpayPayment = async (options: Record<string, any>) => {
         email: userEmail,
       },
       theme: RAZORPAY_CONFIG.theme,
-      handler: function (response: Record<string, any>) {
-        // Payment successful
+      handler: async function (response: Record<string, any>) {
         const paymentData = {
           success: true,
           transactionId: response.razorpay_payment_id,
@@ -147,11 +157,13 @@ export const processRazorpayPayment = async (options: Record<string, any>) => {
           timestamp: new Date().toISOString()
         };
 
-        // In production, verify signature on backend
-        // await verifyPaymentSignature(paymentData);
+        const verification = await verifyPaymentSignature(paymentData);
+        if (!verification.verified) {
+          throw new Error('Payment could not be verified.');
+        }
 
         if (onSuccess) {
-          onSuccess(paymentData);
+          onSuccess({ ...paymentData, verified: true });
         }
       },
       modal: {
@@ -191,7 +203,7 @@ export const processRazorpayPayment = async (options: Record<string, any>) => {
 
     // Return a promise that will be resolved by the handlers
     return new Promise((resolve, reject) => {
-      razorpayOptions.handler = function(response) {
+      razorpayOptions.handler = async function(response) {
         const paymentData = {
           success: true,
           transactionId: response.razorpay_payment_id,
@@ -201,9 +213,19 @@ export const processRazorpayPayment = async (options: Record<string, any>) => {
           amount: amount,
           timestamp: new Date().toISOString()
         };
-        
-        if (onSuccess) onSuccess(paymentData);
-        resolve(paymentData);
+
+        try {
+          const verification = await verifyPaymentSignature(paymentData);
+          if (!verification.verified) {
+            throw new Error('Payment could not be verified.');
+          }
+          const verifiedPayment = { ...paymentData, verified: true };
+          if (onSuccess) onSuccess(verifiedPayment);
+          resolve(verifiedPayment);
+        } catch (verificationError) {
+          if (onFailure) onFailure(verificationError);
+          reject(verificationError);
+        }
       };
 
       razorpayOptions.modal.ondismiss = function() {
@@ -233,6 +255,7 @@ export const verifyPaymentSignature = async (paymentData?: Record<string, unknow
   if (PAYMENT_CONFIG.isMockEnvironment) {
     return { verified: true, isMock: true };
   }
+  assertLiveCheckoutAvailable();
   if (!PAYMENT_CONFIG.apiEndpoint) {
     throw new Error('Production payment backend is not configured.');
   }

@@ -5,6 +5,8 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useSubscription } from '@/contexts/SubscriptionContext';
 import { useAuth } from '@/contexts/AuthContext';
+import { appPublicPath } from '@/config/appPaths';
+import { liveCheckoutUnavailableReason } from '@/utils/subscriptionState';
 import { 
   PAYMENT_CONFIG, 
   PAYMENT_METHODS, 
@@ -45,9 +47,9 @@ const Checkout = () => {
 
   useEffect(() => {
     if (!selectedPlan) {
-      router.push('/');
+      window.location.assign(appPublicPath('/'));
     }
-  }, [selectedPlan, router]);
+  }, [selectedPlan]);
 
   const formatCardNumber = (value: string) => {
     const cleaned = value.replace(/\s/g, '');
@@ -103,6 +105,13 @@ const Checkout = () => {
       let paymentResult: any;
       const amount = selectedPlan.price;
       const planId = selectedPlan.id;
+      const liveCheckoutError = liveCheckoutUnavailableReason({
+        isMockEnvironment: PAYMENT_CONFIG.isMockEnvironment,
+        apiEndpoint: PAYMENT_CONFIG.apiEndpoint,
+      });
+      if (liveCheckoutError) {
+        throw new Error(liveCheckoutError);
+      }
 
       if (PAYMENT_CONFIG.isBetaTesting) {
         switch (paymentMethod) {
@@ -130,12 +139,16 @@ const Checkout = () => {
         const userEmail = currentUser?.email || '';
         const userName = currentUser?.displayName || 'User';
         
-        const handlePaymentSuccess = (paymentData: any) => {
+        const handlePaymentSuccess = async (paymentData: any) => {
+          const verification = await razorpayService.verifyPaymentSignature(paymentData);
+          if (!verification.verified) {
+            throw new Error('Payment could not be verified.');
+          }
           const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
-          upgradeToPremium(planId, paymentData.transactionId, expiresAt);
+          upgradeToPremium(planId, paymentData.transactionId, expiresAt, { verified: true });
           setSuccess(true);
           setIsProcessing(false);
-          setTimeout(() => router.push('/?paymentSuccess=true'), 3000);
+          setTimeout(() => window.location.assign(`${appPublicPath('/')}?paymentSuccess=true`), 3000);
         };
         
         const handlePaymentFailure = (error: any) => {
@@ -163,7 +176,7 @@ const Checkout = () => {
         const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
         upgradeToPremium(planId, paymentResult.transactionId, expiresAt);
         setSuccess(true);
-        setTimeout(() => router.push('/?paymentSuccess=true'), 3000);
+        setTimeout(() => window.location.assign(`${appPublicPath('/')}?paymentSuccess=true`), 3000);
       }
     } catch (err: any) {
       setError(err.message || 'Payment failed. Please try again.');

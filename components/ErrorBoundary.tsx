@@ -1,6 +1,7 @@
 "use client";
 
 import React from 'react';
+import { appPublicPath } from '@/config/appPaths';
 import '@/styles/ErrorBoundary.css';
 
 class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean, error: any, errorInfo: any }> {
@@ -32,7 +33,7 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { has
       errorInfo: null
     });
     // Reload the page to reset the app state
-    window.location.href = '/';
+    window.location.href = appPublicPath('/');
   };
 
   render() {

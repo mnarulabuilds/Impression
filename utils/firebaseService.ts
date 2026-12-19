@@ -10,6 +10,7 @@ import {
 } from "firebase/firestore";
 import { db } from "../config/firebase";
 import { type ProgressEntry } from "./progressStorage";
+import { pickWhitelistedProgressEntry } from "./profileFields";
 
 /**
  * Sync progress entry to Firestore
@@ -23,10 +24,13 @@ export const syncProgressToCloud = async (
 ) => {
   if (!userId || !entry) return null;
 
+  const safeEntry = pickWhitelistedProgressEntry(entry);
+  if (!safeEntry) return null;
+
   try {
     const historyRef = collection(db, "users", userId, "history");
     const docRef = await addDoc(historyRef, {
-      ...entry,
+      ...safeEntry,
       userId,
       cloudTimestamp: serverTimestamp(),
       synced: true,

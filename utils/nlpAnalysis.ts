@@ -1,5 +1,5 @@
 import nlp from 'compromise';
-// @ts-ignore
+// @ts-expect-error compendium-js has no TypeScript declarations
 import compendium from 'compendium-js';
 import { getFillerWords } from '../config/languageConfig';
 

@@ -12,6 +12,11 @@ import {
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from "firebase/firestore";
 import { auth, db, googleProvider } from "../config/firebase";
 import { DEMO_CREDENTIALS, isMockEnvironment } from "../config/appEnvironment";
+import {
+  DEMO_SESSION_UID,
+  isRestorableDemoSession,
+  pickWhitelistedProfileUpdates,
+} from "../utils/profileFields";
 
 export interface AppUser {
   uid: string;
@@ -80,7 +85,7 @@ const getErrorMessage = (error: unknown) =>
 
 const createDemoProfile = (): MockSession => {
   const user: AppUser = {
-    uid: "impression-demo-user",
+    uid: DEMO_SESSION_UID,
     email: DEMO_CREDENTIALS.email,
     displayName: "Demo User",
     photoURL: null,
@@ -205,17 +210,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const updateUserProfile = async (updates: Record<string, unknown>) => {
     if (!currentUser) throw new Error("No user logged in");
 
+    const safeUpdates = pickWhitelistedProfileUpdates(updates);
     if (currentUser.isMock) {
       const nextUser = {
         ...currentUser,
-        displayName: typeof updates.displayName === "string"
-          ? updates.displayName
+        displayName: typeof safeUpdates.displayName === "string"
+          ? safeUpdates.displayName
           : currentUser.displayName,
-        photoURL: typeof updates.photoURL === "string"
-          ? updates.photoURL
+        photoURL: typeof safeUpdates.photoURL === "string"
+          ? safeUpdates.photoURL
           : currentUser.photoURL,
       };
-      const nextProfile = { ...userProfile!, ...updates, ...nextUser };
+      const nextProfile = { ...userProfile!, ...safeUpdates, ...nextUser };
       setCurrentUser(nextUser);
       setUserProfile(nextProfile);
       persistMockSession(nextUser, nextProfile);
@@ -224,15 +230,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     if (!firebaseUser) throw new Error("Firebase user is not available");
     try {
+      if (!Object.keys(safeUpdates).length) {
+        throw new Error("No allowed profile fields were provided.");
+      }
       const userRef = doc(db, "users", currentUser.uid);
-      await updateDoc(userRef, { ...updates, updatedAt: serverTimestamp() });
-      if (updates.displayName || updates.photoURL) {
+      await updateDoc(userRef, { ...safeUpdates, updatedAt: serverTimestamp() });
+      if (safeUpdates.displayName || safeUpdates.photoURL) {
         await firebaseUpdateProfile(firebaseUser, {
-          displayName: typeof updates.displayName === "string"
-            ? updates.displayName
+          displayName: typeof safeUpdates.displayName === "string"
+            ? safeUpdates.displayName
             : firebaseUser.displayName,
-          photoURL: typeof updates.photoURL === "string"
-            ? updates.photoURL
+          photoURL: typeof safeUpdates.photoURL === "string"
+            ? safeUpdates.photoURL
             : firebaseUser.photoURL,
         });
       }
@@ -296,7 +305,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const savedSession = localStorage.getItem(MOCK_SESSION_KEY);
         if (savedSession) {
           const session = JSON.parse(savedSession) as MockSession;
-          if (session.user.isMock && session.user.uid === "impression-demo-user") {
+          if (isRestorableDemoSession(session)) {
             setCurrentUser(session.user);
             setUserProfile(session.profile);
           } else {

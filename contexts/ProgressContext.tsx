@@ -31,7 +31,7 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setLoading(true);
     try {
       const localHistory = getProgressHistory();
-      let mergedHistory = [...localHistory];
+      const mergedHistory = [...localHistory];
 
       if (isAuthenticated && currentUser && !currentUser.isMock) {
         const cloudHistory = await fetchCloudHistory(currentUser.uid);

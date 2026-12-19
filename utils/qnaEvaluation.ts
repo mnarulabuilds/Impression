@@ -88,7 +88,7 @@ export const evaluateCompleteness = (
   
   let score = 0;
   let status = 'optimal';
-  let percentage = Math.round((wordCount / expectedLength) * 100);
+  const percentage = Math.round((wordCount / expectedLength) * 100);
 
   if (wordCount < minLength) {
     score = Math.round((wordCount / minLength) * 70);

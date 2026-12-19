@@ -2,23 +2,24 @@
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { isMockEnvironment } from '@/config/appEnvironment';
-
-interface SubscriptionStatus {
-  plan: string;
-  active: boolean;
-  expiresAt: string | null;
-  customerId: string | null;
-  activatedAt?: string;
-  cancelledAt?: string;
-  isBetaTesting?: boolean;
-}
+import { PAYMENT_CONFIG } from '@/config/paymentConfig';
+import { verifySubscription } from '@/utils/stripeIntegration';
+import {
+  canActivatePaidPlan,
+  FREE_SUBSCRIPTION,
+  parseStoredSubscription,
+  SUBSCRIPTION_STORAGE_KEY_DEMO,
+  SUBSCRIPTION_STORAGE_KEY_PRODUCTION,
+  subscriptionFromStorage,
+  type SubscriptionStatus,
+} from '@/utils/subscriptionState';
 
 interface SubscriptionContextType {
   subscriptionStatus: SubscriptionStatus;
   isPremium: () => boolean;
   isPro: () => boolean;
   isFree: () => boolean;
-  upgradeToPremium: (planId: string, customerId: string, expiresAt: string) => void;
+  upgradeToPremium: (planId: string, customerId: string, expiresAt: string, options?: { verified?: boolean }) => void;
   cancelSubscription: () => void;
   getCurrentPlan: () => any;
   hasFeatureAccess: (feature: string) => boolean;
@@ -30,14 +31,8 @@ interface SubscriptionContextType {
 }
 
 const SUBSCRIPTION_STORAGE_KEY = isMockEnvironment
-  ? 'impression-subscription-demo'
-  : 'impression-subscription';
-const FREE_SUBSCRIPTION: SubscriptionStatus = {
-  plan: 'free',
-  active: false,
-  expiresAt: null,
-  customerId: null,
-};
+  ? SUBSCRIPTION_STORAGE_KEY_DEMO
+  : SUBSCRIPTION_STORAGE_KEY_PRODUCTION;
 
 export const SUBSCRIPTION_PLANS: any = {
   free: {
@@ -92,26 +87,67 @@ export const SUBSCRIPTION_PLANS: any = {
 const SubscriptionContext = createContext<SubscriptionContextType | null>(null);
 
 export const SubscriptionProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [subscriptionStatus, setSubscriptionStatus] = useState<SubscriptionStatus>(() => {
-    if (typeof window === 'undefined') return FREE_SUBSCRIPTION;
-    try {
-      const stored = localStorage.getItem(SUBSCRIPTION_STORAGE_KEY);
-      const status = stored ? JSON.parse(stored) as SubscriptionStatus : FREE_SUBSCRIPTION;
-      return !isMockEnvironment && status.isBetaTesting ? FREE_SUBSCRIPTION : status;
-    } catch {
-      return FREE_SUBSCRIPTION;
-    }
-  });
+  const [hydrated, setHydrated] = useState(false);
+  const [subscriptionStatus, setSubscriptionStatus] = useState<SubscriptionStatus>(FREE_SUBSCRIPTION);
 
   useEffect(() => {
+    if (!hydrated) return;
     localStorage.setItem(SUBSCRIPTION_STORAGE_KEY, JSON.stringify(subscriptionStatus));
-  }, [subscriptionStatus]);
+  }, [hydrated, subscriptionStatus]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const stored = parseStoredSubscription(localStorage.getItem(SUBSCRIPTION_STORAGE_KEY));
+
+    if (isMockEnvironment) {
+      const restored = subscriptionFromStorage({ stored, isMockEnvironment });
+      setSubscriptionStatus(restored.isBetaTesting && !isMockEnvironment ? FREE_SUBSCRIPTION : restored);
+      setHydrated(true);
+      return;
+    }
+
+    if (!stored.customerId || !PAYMENT_CONFIG.apiEndpoint) {
+      setSubscriptionStatus(FREE_SUBSCRIPTION);
+      setHydrated(true);
+      return;
+    }
+
+    let cancelled = false;
+    verifySubscription(stored.customerId)
+      .then((result: { verified?: boolean; active?: boolean; plan?: string; expiresAt?: string | null }) => {
+        if (cancelled) return;
+        if (result?.verified && result.active) {
+          setSubscriptionStatus({
+            plan: typeof result.plan === 'string' ? result.plan : stored.plan,
+            active: true,
+            expiresAt: result.expiresAt ?? stored.expiresAt,
+            customerId: stored.customerId,
+          });
+        } else {
+          setSubscriptionStatus(FREE_SUBSCRIPTION);
+        }
+        setHydrated(true);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSubscriptionStatus(FREE_SUBSCRIPTION);
+          setHydrated(true);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const isPremium = () => subscriptionStatus.active && (subscriptionStatus.plan === 'premium' || subscriptionStatus.plan === 'pro');
   const isPro = () => subscriptionStatus.active && subscriptionStatus.plan === 'pro';
   const isFree = () => !subscriptionStatus.active || subscriptionStatus.plan === 'free';
 
-  const upgradeToPremium = (planId: string, customerId: string, expiresAt: string) => {
+  const upgradeToPremium = (planId: string, customerId: string, expiresAt: string, options?: { verified?: boolean }) => {
+    if (!canActivatePaidPlan({ isMockEnvironment, verified: options?.verified === true })) {
+      throw new Error('Premium upgrades require a verified payment or server check.');
+    }
     setSubscriptionStatus({ plan: planId, active: true, expiresAt, customerId, activatedAt: new Date().toISOString() });
   };
 
