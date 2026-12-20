@@ -10,7 +10,7 @@ import {
   type UserCredential,
 } from "firebase/auth";
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from "firebase/firestore";
-import { auth, db, googleProvider } from "../config/firebase";
+import { getProductionAuth, getProductionDb, googleProvider } from "../config/firebase";
 import { DEMO_CREDENTIALS, isMockEnvironment } from "../config/appEnvironment";
 import {
   DEMO_SESSION_UID,
@@ -117,7 +117,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const initializeUserProfile = async (user: User) => {
     try {
-      const userRef = doc(db, "users", user.uid);
+      const userRef = doc(getProductionDb(), "users", user.uid);
       const userSnap = await getDoc(userRef);
 
       if (!userSnap.exists()) {
@@ -146,7 +146,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const fetchUserProfile = async (userId: string) => {
     try {
-      const userSnap = await getDoc(doc(db, "users", userId));
+      const userSnap = await getDoc(doc(getProductionDb(), "users", userId));
       if (userSnap.exists()) setUserProfile(userSnap.data() as UserProfile);
     } catch (profileError) {
       console.error("Error fetching user profile:", profileError);
@@ -160,7 +160,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     try {
       setError(null);
-      const result = await signInWithPopup(auth, googleProvider);
+      const result = await signInWithPopup(getProductionAuth(), googleProvider);
       await initializeUserProfile(result.user);
       return result;
     } catch (signInError) {
@@ -197,7 +197,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     try {
-      await signOut(auth);
+      await signOut(getProductionAuth());
       setFirebaseUser(null);
       setCurrentUser(null);
       setUserProfile(null);
@@ -233,7 +233,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!Object.keys(safeUpdates).length) {
         throw new Error("No allowed profile fields were provided.");
       }
-      const userRef = doc(db, "users", currentUser.uid);
+      const userRef = doc(getProductionDb(), "users", currentUser.uid);
       await updateDoc(userRef, { ...safeUpdates, updatedAt: serverTimestamp() });
       if (safeUpdates.displayName || safeUpdates.photoURL) {
         await firebaseUpdateProfile(firebaseUser, {
@@ -265,7 +265,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     try {
-      await updateDoc(doc(db, "users", currentUser.uid), {
+      await updateDoc(doc(getProductionDb(), "users", currentUser.uid), {
         preferences: { ...userProfile?.preferences, ...preferences },
         updatedAt: serverTimestamp(),
       });
@@ -289,7 +289,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     try {
-      await updateDoc(doc(db, "users", currentUser.uid), {
+      await updateDoc(doc(getProductionDb(), "users", currentUser.uid), {
         stats: { ...userProfile?.stats, ...stats },
         updatedAt: serverTimestamp(),
       });
@@ -322,7 +322,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     return onAuthStateChanged(
-      auth,
+      getProductionAuth(),
       async (user) => {
         setFirebaseUser(user);
         setCurrentUser(user ? toAppUser(user) : null);

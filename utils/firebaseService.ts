@@ -8,7 +8,8 @@ import {
   limit,
   serverTimestamp,
 } from "firebase/firestore";
-import { db } from "../config/firebase";
+import { isMockEnvironment } from "../config/appEnvironment";
+import { getProductionDb } from "../config/firebase";
 import { type ProgressEntry } from "./progressStorage";
 import { pickWhitelistedProgressEntry } from "./profileFields";
 
@@ -22,13 +23,13 @@ export const syncProgressToCloud = async (
   userId: string,
   entry: Record<string, any>,
 ) => {
-  if (!userId || !entry) return null;
+  if (isMockEnvironment || !userId || !entry) return null;
 
   const safeEntry = pickWhitelistedProgressEntry(entry);
   if (!safeEntry) return null;
 
   try {
-    const historyRef = collection(db, "users", userId, "history");
+    const historyRef = collection(getProductionDb(), "users", userId, "history");
     const docRef = await addDoc(historyRef, {
       ...safeEntry,
       userId,
@@ -52,10 +53,10 @@ export const fetchCloudHistory = async (
   userId: string,
   maxEntries: number = 50,
 ): Promise<ProgressEntry[]> => {
-  if (!userId) return [];
+  if (isMockEnvironment || !userId) return [];
 
   try {
-    const historyRef = collection(db, "users", userId, "history");
+    const historyRef = collection(getProductionDb(), "users", userId, "history");
     const q = query(
       historyRef,
       orderBy("timestamp", "desc"),

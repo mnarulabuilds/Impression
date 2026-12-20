@@ -31,10 +31,14 @@ if (
 }
 
 // Initialize Firebase
-const app = initializeApp(firebaseConfig);
+// Demo sessions are local. Never initialize a cloud client with empty credentials.
+const app = APP_ENV === 'production' ? initializeApp(firebaseConfig) : null;
 
 // Initialize Firebase Authentication and get a reference to the service
-export const auth = getAuth(app);
+export function getProductionAuth() {
+  if (!app) throw new Error('Cloud authentication is disabled in demo mode.');
+  return getAuth(app);
+}
 
 // Initialize Google Auth Provider
 export const googleProvider = new GoogleAuthProvider();
@@ -43,7 +47,10 @@ googleProvider.setCustomParameters({
 });
 
 // Initialize Firestore
-export const db = getFirestore(app);
+export function getProductionDb() {
+  if (!app) throw new Error('Cloud storage is disabled in demo mode.');
+  return getFirestore(app);
+}
 
 export default app;
 
